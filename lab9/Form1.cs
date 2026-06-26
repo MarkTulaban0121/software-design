@@ -6,16 +6,14 @@ using System.Net.Http;
 using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows.Forms;
-using System.Windows.Forms.DataVisualization.Charting;
 
 namespace lab9
 {
     public partial class Form1 : Form
     {
-        TextBox txtSearchTitle;
-        Button btnSearchBooks;
-        Chart chartCategories;
-        Chart chartYears;
+        TextBox txtSearch;
+        Button btnSearch;
+        ListBox listResults;
 
         public Form1()
         {
@@ -26,10 +24,10 @@ namespace lab9
         void CreateUI()
         {
             Text = "Lab 9 - Data Mining and Visualization from API";
-            Size = new Size(950, 650);
+            Size = new Size(800, 550);
             StartPosition = FormStartPosition.CenterScreen;
 
-            Label title = new Label
+            Label lblTitle = new Label
             {
                 Text = "Google Books Data Mining and Visualization",
                 Font = new Font("Arial", 16, FontStyle.Bold),
@@ -39,202 +37,119 @@ namespace lab9
 
             Label lblSearch = new Label
             {
-                Text = "Search Book Title:",
+                Text = "Search Title:",
                 Location = new Point(25, 70),
                 AutoSize = true
             };
 
-            txtSearchTitle = new TextBox
+            txtSearch = new TextBox
             {
-                Location = new Point(140, 67),
+                Location = new Point(120, 67),
                 Width = 250,
                 Text = "programming"
             };
 
-            btnSearchBooks = new Button
+            btnSearch = new Button
             {
-                Text = "Search and Visualize",
-                Location = new Point(410, 65),
-                Width = 160
+                Text = "Mine and Visualize Data",
+                Location = new Point(390, 65),
+                Width = 180
             };
 
-            chartCategories = new Chart
+            listResults = new ListBox
             {
-                Location = new Point(25, 120),
-                Size = new Size(420, 430)
+                Location = new Point(25, 115),
+                Size = new Size(730, 360)
             };
 
-            chartYears = new Chart
-            {
-                Location = new Point(480, 120),
-                Size = new Size(420, 430)
-            };
-
-            chartCategories.ChartAreas.Add(new ChartArea("CategoryArea"));
-            chartYears.ChartAreas.Add(new ChartArea("YearArea"));
-
-            chartCategories.Titles.Add("Book Categories");
-            chartYears.Titles.Add("Publication Year Trends");
-
-            Controls.Add(title);
+            Controls.Add(lblTitle);
             Controls.Add(lblSearch);
-            Controls.Add(txtSearchTitle);
-            Controls.Add(btnSearchBooks);
-            Controls.Add(chartCategories);
-            Controls.Add(chartYears);
+            Controls.Add(txtSearch);
+            Controls.Add(btnSearch);
+            Controls.Add(listResults);
 
-            btnSearchBooks.Click += async (s, e) =>
-            {
-                btnSearchBooks.Enabled = false;
-                btnSearchBooks.Text = "Loading...";
-
-                var books = await FetchBooksAsync(txtSearchTitle.Text.Trim());
-
-                DisplayCategoryChart(GetCategoryCounts(books));
-                DisplayYearChart(GetYearCounts(books));
-
-                btnSearchBooks.Enabled = true;
-                btnSearchBooks.Text = "Search and Visualize";
-            };
+            btnSearch.Click += async (s, e) => await MineBookDataAsync();
         }
 
-        async Task<List<BookInfo>> FetchBooksAsync(string query)
+        async Task MineBookDataAsync()
         {
-            List<BookInfo> books = new List<BookInfo>();
-
-            if (string.IsNullOrWhiteSpace(query))
-            {
-                MessageBox.Show("Please enter a book title or keyword.");
-                return books;
-            }
+            listResults.Items.Clear();
+            btnSearch.Enabled = false;
+            btnSearch.Text = "Loading...";
 
             try
             {
                 using HttpClient client = new HttpClient();
-                client.Timeout = TimeSpan.FromSeconds(10);
 
-                string url = "https://www.googleapis.com/books/v1/volumes?q=" +
-                             Uri.EscapeDataString(query) + "&maxResults=40";
+                string query = Uri.EscapeDataString(txtSearch.Text);
+                string url = $"https://www.googleapis.com/books/v1/volumes?q={query}&maxResults=20";
 
                 string response = await client.GetStringAsync(url);
 
-                using JsonDocument document = JsonDocument.Parse(response);
-                JsonElement root = document.RootElement;
+                using JsonDocument doc = JsonDocument.Parse(response);
+                JsonElement root = doc.RootElement;
 
-                if (!root.TryGetProperty("items", out JsonElement items))
+                Dictionary<string, int> categoryCounts = new Dictionary<string, int>();
+                Dictionary<string, int> yearCounts = new Dictionary<string, int>();
+
+                if (root.TryGetProperty("items", out JsonElement items))
                 {
-                    MessageBox.Show("No books found.");
-                    return books;
-                }
-
-                foreach (JsonElement item in items.EnumerateArray())
-                {
-                    JsonElement info = item.GetProperty("volumeInfo");
-
-                    BookInfo book = new BookInfo();
-
-                    if (info.TryGetProperty("categories", out JsonElement categories))
+                    foreach (JsonElement item in items.EnumerateArray())
                     {
-                        foreach (JsonElement category in categories.EnumerateArray())
-                        {
-                            book.Categories.Add(category.GetString());
-                        }
-                    }
+                        JsonElement info = item.GetProperty("volumeInfo");
 
-                    if (info.TryGetProperty("publishedDate", out JsonElement date))
-                    {
-                        string publishedDate = date.GetString();
-
-                        if (!string.IsNullOrWhiteSpace(publishedDate) && publishedDate.Length >= 4)
+                        if (info.TryGetProperty("categories", out JsonElement categories))
                         {
-                            if (int.TryParse(publishedDate.Substring(0, 4), out int year))
+                            foreach (JsonElement category in categories.EnumerateArray())
                             {
-                                book.Year = year;
+                                string cat = category.GetString();
+
+                                if (categoryCounts.ContainsKey(cat))
+                                    categoryCounts[cat]++;
+                                else
+                                    categoryCounts[cat] = 1;
+                            }
+                        }
+
+                        if (info.TryGetProperty("publishedDate", out JsonElement date))
+                        {
+                            string year = date.GetString();
+
+                            if (!string.IsNullOrWhiteSpace(year) && year.Length >= 4)
+                            {
+                                year = year.Substring(0, 4);
+
+                                if (yearCounts.ContainsKey(year))
+                                    yearCounts[year]++;
+                                else
+                                    yearCounts[year] = 1;
                             }
                         }
                     }
-
-                    books.Add(book);
                 }
+
+                listResults.Items.Add("BOOK CATEGORY TRENDS:");
+                foreach (var category in categoryCounts)
+                {
+                    listResults.Items.Add($"{category.Key} - {category.Value} book(s)");
+                }
+
+                listResults.Items.Add("");
+                listResults.Items.Add("PUBLICATION YEAR TRENDS:");
+                foreach (var year in yearCounts.OrderBy(x => x.Key))
+                {
+                    listResults.Items.Add($"{year.Key} - {year.Value} book(s)");
+                }
+
+                MessageBox.Show("Data mining and visualization completed!");
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Error while fetching API data: " + ex.Message);
+                MessageBox.Show("Error: " + ex.Message);
             }
 
-            return books;
+            btnSearch.Enabled = true;
+            btnSearch.Text = "Mine and Visualize Data";
         }
-
-        Dictionary<string, int> GetCategoryCounts(List<BookInfo> books)
-        {
-            Dictionary<string, int> categoryCounts = new Dictionary<string, int>();
-
-            foreach (BookInfo book in books)
-            {
-                foreach (string category in book.Categories)
-                {
-                    if (categoryCounts.ContainsKey(category))
-                        categoryCounts[category]++;
-                    else
-                        categoryCounts[category] = 1;
-                }
-            }
-
-            return categoryCounts;
-        }
-
-        Dictionary<int, int> GetYearCounts(List<BookInfo> books)
-        {
-            Dictionary<int, int> yearCounts = new Dictionary<int, int>();
-
-            foreach (BookInfo book in books)
-            {
-                if (book.Year > 0)
-                {
-                    if (yearCounts.ContainsKey(book.Year))
-                        yearCounts[book.Year]++;
-                    else
-                        yearCounts[book.Year] = 1;
-                }
-            }
-
-            return yearCounts;
-        }
-
-        void DisplayCategoryChart(Dictionary<string, int> categoryCounts)
-        {
-            chartCategories.Series.Clear();
-
-            Series series = new Series("Categories");
-            series.ChartType = SeriesChartType.Pie;
-
-            foreach (var item in categoryCounts.Take(8))
-            {
-                series.Points.AddXY(item.Key, item.Value);
-            }
-
-            chartCategories.Series.Add(series);
-        }
-
-        void DisplayYearChart(Dictionary<int, int> yearCounts)
-        {
-            chartYears.Series.Clear();
-
-            Series series = new Series("Years");
-            series.ChartType = SeriesChartType.Column;
-
-            foreach (var item in yearCounts.OrderBy(x => x.Key))
-            {
-                series.Points.AddXY(item.Key.ToString(), item.Value);
-            }
-
-            chartYears.Series.Add(series);
-        }
-    }
-
-    public class BookInfo
-    {
-        public List<string> Categories { get; set; } = new List<string>();
-        public int Year { get; set; }
     }
 }
